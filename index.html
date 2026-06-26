@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>비밀 창고 — 현장 조사</title>
+<style>
+  :root{
+    --bg:#0e1014; --panel:#171a21; --line:#2a2f3a; --ink:#e8e6df;
+    --gold:#ffd54a; --muted:#8b93a3;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:radial-gradient(120% 100% at 50% 0%,#1a1f2b 0%,var(--bg) 60%);
+    color:var(--ink);
+    font-family:"Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;
+    display:flex;flex-direction:column;align-items:center;min-height:100%;
+  }
+  header{width:100%;max-width:760px;padding:16px 20px 4px;text-align:center}
+  header h1{margin:0;font-size:20px;letter-spacing:2px}
+  header p{margin:6px 0 0;color:var(--muted);font-size:13px}
+  #count{color:var(--gold);font-weight:700}
+  #stage{width:100%;max-width:680px;padding:4px 12px 24px}
+  svg{width:100%;height:auto;display:block}
+  .obj{cursor:pointer}
+  .obj:hover .icon{filter:drop-shadow(0 0 5px var(--gold)) brightness(1.18)}
+  .obj .hit{fill:#000;opacity:0;pointer-events:all}
+  .lbl{font-size:12px;fill:#dfe3ea;text-anchor:middle;
+       paint-order:stroke;stroke:#0b0d11;stroke-width:3.5px;
+       font-weight:700;pointer-events:none;user-select:none}
+  .obj.done .lbl{fill:#7fd6a0}
+  .obj.done .icon{opacity:.6}
+  .obj.done .doorname{fill:#cfe9d8}
+  .dirtag{font-size:12px;text-anchor:middle;font-weight:700;
+          pointer-events:none;user-select:none;opacity:.55}
+  .roomlbl{font-size:15px;fill:#eef0f4;text-anchor:middle;letter-spacing:1px;
+           paint-order:stroke;stroke:#0b0d11;stroke-width:4px;font-weight:800}
+  .note{font-size:10.5px;fill:#0e1014;font-weight:800;text-anchor:middle;pointer-events:none}
+
+  /* popup */
+  #overlay{position:fixed;inset:0;background:rgba(4,6,10,.55);
+           display:none;align-items:center;justify-content:center;padding:20px;z-index:10}
+  #overlay.on{display:flex}
+  #card{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+        width:min(560px,94vw);max-height:82vh;display:flex;flex-direction:column;
+        box-shadow:0 24px 60px rgba(0,0,0,.6);overflow:hidden;animation:pop .14s ease}
+  @keyframes pop{from{transform:translateY(8px) scale(.98);opacity:0}to{transform:none;opacity:1}}
+  #card .top{display:flex;align-items:center;gap:10px;padding:16px 18px;
+             border-bottom:1px solid var(--line);background:#1c2029}
+  #card .tag{font-size:11px;color:#0e1014;background:var(--gold);
+             padding:3px 8px;border-radius:999px;font-weight:800;white-space:nowrap}
+  #card h2{margin:0;font-size:18px;flex:1}
+  #card .body{padding:16px 20px;overflow:auto;white-space:pre-wrap;
+              line-height:1.7;font-size:14.5px;color:#dfe2ea}
+  #close{margin:0 8px 0 0;background:none;border:none;color:var(--muted);
+          font-size:24px;cursor:pointer;line-height:1}
+  #close:hover{color:var(--ink)}
+  #cardimg{padding:16px 20px 0;display:flex;flex-direction:column;align-items:center}
+  #cardimg:empty{display:none}
+  #cardimg .fig{background:#fff;border-radius:10px;border:1px solid var(--line);
+       padding:8px;display:flex;align-items:center;justify-content:center}
+  #cardimg img,#cardimg svg{max-height:210px;max-width:200px;
+       width:auto;height:auto;object-fit:contain;display:block}
+  #cardimg .cap{margin-top:7px;font-size:12px;color:var(--muted)}
+  #cardsubs{display:flex;flex-wrap:wrap;gap:8px;padding:0 20px 16px}
+  #cardsubs:empty{display:none}
+  #cardsubs button{background:#222a36;border:1px solid var(--line);color:var(--ink);
+       padding:9px 14px;border-radius:9px;cursor:pointer;font-size:13.5px;
+       font-family:inherit;display:flex;align-items:center;gap:7px}
+  #cardsubs button:hover{border-color:var(--gold);color:var(--gold)}
+  #cardsubs button.sub::before{content:"🔍";font-size:13px}
+  #cardsubs button.back{background:none;color:var(--muted)}
+  #cardsubs button.back:hover{color:var(--ink);border-color:var(--muted)}
+  #cardsubs button.seen{opacity:.6}
+  footer{color:var(--muted);font-size:12px;padding:0 0 26px;text-align:center}
+</style>
+</head>
+<body>
+  <header>
+    <h1>비밀 창고 &mdash; 현장 조사</h1>
+    <p>오브젝트를 클릭해 단서를 조사하세요. 조사한 항목 <span id="count">0</span> / <span id="total">0</span></p>
+  </header>
+
+  <div id="stage">
+    <svg id="scene" viewBox="0 0 740 800" xmlns="http://www.w3.org/2000/svg"></svg>
+  </div>
+
+  <footer>바깥 테두리의 컬러 구역 = 외부 카메라가 비추는 건물 밖 영역 · 화살표 = 카메라가 보는 방향</footer>
+
+  <div id="overlay">
+    <div id="card">
+      <div class="top">
+        <span class="tag" id="cardtag">단서</span>
+        <h2 id="cardtitle"></h2>
+        <button id="close" aria-label="닫기">&times;</button>
+      </div>
+      <div id="cardimg"></div>
+      <div class="body" id="cardbody"></div>
+      <div id="cardsubs"></div>
+    </div>
+  </div>
+
+<script>
+/* ============================================================
+   단서 데이터 — 여기만 고치면 설명 내용이 바뀝니다.
+   ============================================================ */
+const CLUES = {
+  victim:{tag:"피해자", title:"도이와 다이스케",
+    text:`도이와 다이스케.
+양팔과 양다리가 묶인 채, 말하지 못하도록 재갈이 물려 있었다.
+심장에 권총을 한 발 맞았으며, 그 외에 사인이 될 만한 외상은 없다.`},
+  suspect:{tag:"용의자", title:"카자마 미나토",
+    text:`카자마 미나토.
+경찰 돌입 시, 이 위치에서 확보.
+문 B의 카드 키는 파티룸에 떨어져 있었기 때문에, 문 B는 부수지 않고 열 수 있었다.
+VIP 룸에서는 카드 키가 발견되지 않았다.
+카자마 미나토는 발견 당시 양손과 몸이 피투성이였으며, 모두 도이와 다이스케의 피로 보아 틀림없다.
+"도이와 다이스케를 치료하려고 시도했다"라고 증언하고 있다.`},
+  gunA:{tag:"무기", title:"권총 A", image:"images/fingerprint-a",
+    text:`돌입 시, 이 장소에 떨어져 있었다.
+총탄은 단 한 발만 사용되었으며, 피해자의 심장부에 박힌 총탄과 일치했다.
+지문은 1종류만 묻어 있었다.`},
+  gunB:{tag:"무기", title:"권총 B", image:"images/fingerprint-b",
+    text:`돌입 시, 이 장소에 떨어져 있었다.
+총탄은 단 한 발만 사용되었으며, 증거 A의 장소에 박힌 총탄과 일치했다.
+지문은 1종류만 묻어 있었다.`},
+  evA:{tag:"증거", title:"증거 A",
+    text:`바닥에 탄흔이 남아 있다. 총알 한 발이 박힌 흔적.`},
+  evB:{tag:"증거", title:"증거 B",
+    text:`카드 키가 떨어져 있다.`},
+  evC:{tag:"증거", title:"증거 C", subs:["poison","gas"],
+    text:`바닥에서 숨겨진 수납공간이 발견되었다.
+숨겨진 수납공간에서는 불법 약물 외에도 《독약》이나 《독가스》 등의 위험물도 발견되었다.`},
+  poison:{tag:"위험물", title:"독약", parent:"evC",
+    text:`무미무취의 독약. 반사회적 조직 '데몬 스톰'이 독자적으로 개발한 것 같다.
+사건과 무관하므로, 압수 완료.
+지문은 묻어 있지 않다.`},
+  gas:{tag:"위험물", title:"독가스", parent:"evC",
+    text:`들이마시면 치사에 이르는 독가스.
+반사회적 조직 '데몬 스톰'이 독자적으로 개발한 것 같다.
+사건과 무관하므로, 압수 완료.
+지문은 묻어 있지 않다.`},
+  doorA:{tag:"출입구", title:"문 A",
+    text:`비밀 창고의 메인 문. 창문 같은 것도 없으며, 이곳 외에 출입할 수 있을 만한 장소는 전혀 없다.
+오토록(자동 잠금)의 특수한 설정이 된 문으로, 문을 닫으면 안에서는 절대 열 수 없다.
+밖에서는 자유롭게 열 수 있지만, 사건이 일어난 어젯밤은 21시 45분 이후, 한 번 닫으면 밖에서도 열 수 없도록 설정되어 있었다.
+그 때문에, 도착한 경찰은 문을 부수고 돌입한 모양이다.`},
+  doorB:{tag:"출입구", title:"문 B (자동문)",
+    text:`VIP 룸으로 이어지는 자동문.
+단순한 오토록(자동 잠금)으로, 밖에서 열 때도 안에서 열 때도 카드 키가 필요하다.
+카드 키를 문에 가져다 대면 열리고, 자동으로 닫힌다.
+일반적인 자동문과 마찬가지로, 근처에 사람이 있으면 닫히지 않는다.
+다만, 센서 타입이 아니라 바닥에 내장된 중량 장치로 사람을 감지하고 있다.`},
+  vip:{tag:"장소", title:"VIP 룸",
+    text:`원래는 플래티넘 회원만 들어갈 수 있는 VIP 룸인 것 같다.
+주변 벽에서는 총탄 자국이 발견되지 않았다.`},
+  party:{tag:"장소", title:"파티룸",
+    text:`고급 테이블과 소파가 늘어서 있다.
+정돈되어 있으며, 최근 몇 주간 파티는 개최되지 않았던 것 같다.
+또한, 강력한 재밍(전파 방해)이 되어 있어, 비밀 창고 내부는 전파가 일절 터지지 않는 모양이다.
+식량 등의 비축분은 없으며, 비밀 창고 내에서 생활하는 것은 어려울 것 같다.`},
+  camA:{tag:"CCTV", title:"카메라 A (서쪽 외부)",
+    text:`비밀 창고의 서쪽이 전부 찍혀 있다.
+사건 이전 몇 주 동안은 아무도 찍혀 있지 않다.
+
+21시 00분: 운전석 창문이 선팅으로 가려진 왜건 R이 문 A 앞에 도착.
+복면을 쓴 남자 2명이 조수석과 뒷좌석에서 내렸다.
+그 후, 트렁크에서 꺼낸 도이와 다이스케를 둘러메고 두 사람이 함께 문 A로 입장.
+
+21시 30분: 복면을 쓴 남자 2명이 나온다.
+"누군가 들어가면 문을 닫으면 되는 거군요, 알겠습니다."라고 한 명이 말한 뒤, 두 사람 모두 카메라 밖으로 사라졌다.
+
+21시 45분: 카자마 미나토가 주위를 경계하며 나타난다.
+문 A를 노크하고 대답이 없자 천천히 연다.
+조심조심 안으로 들어간 순간, 어딘가에 숨어 있던 복면을 쓴 남자가 문 A를 세차게 닫았다.
+복면을 쓴 두 사람은 왜건 R에 타고 도주.
+
+21시 47분: 문 A를 두드리는 소리와 카자마 미나토가 무언가 외치는 소리가 한동안 났지만, 이내 잠잠해졌다.
+
+21시 53분: 타니로우 테츠지가 나타난다.
+문 A가 열리지 않는 것을 깨닫고 두드리지만 대답은 없다.
+스마트폰을 꺼내 전화를 걸지만, 받지 않은 모양이다.
+
+21시 55분: 총소리가 울린다.
+타니로우 테츠지가 문 A에 몸통 박치기를 해보지만 꿈쩍도 하지 않고, 당황한 기색으로 카메라 밖으로 이동했다.
+
+22시 10분: 경찰 도착.
+"신고를 받고 왔습니다, 누구 안 계십니까-?"라며 문 A 앞에서 몇 번인가 대답을 기다린다.
+
+22시 15분: 총소리가 울린다.
+경찰이 순찰차로 문을 부수고 강제 돌입.`},
+  camB:{tag:"CCTV", title:"카메라 B (북쪽 외부)",
+    text:`비밀 창고의 북쪽이 전부 찍혀 있다.
+사건 이전 몇 주 동안은 아무도 찍혀 있지 않다.
+
+21시 55분: 총소리가 울렸다.
+
+21시 56분: 타니로우 테츠지가 찍혀 있다. 비밀 창고로 들어갈 방법을 찾고 있는 것 같다.
+
+22시 15분: 총소리가 울렸다.`},
+  camC:{tag:"CCTV", title:"카메라 C (동쪽 외부)",
+    text:`비밀 창고의 동쪽이 전부 찍혀 있다.
+사건 이전 몇 주 동안은 아무도 찍혀 있지 않다.
+
+21시 55분: 총소리가 울렸다.
+
+21시 59분: 타니로우 테츠지가 찍혀 있다. 비밀 창고로 들어갈 방법을 찾고 있는 것 같다.
+
+22시 15분: 총소리가 울렸다.`},
+  camD:{tag:"CCTV", title:"카메라 D (남쪽 외부)",
+    text:`비밀 창고의 남쪽이 전부 찍혀 있다.
+사건 이전 몇 주 동안은 아무도 찍혀 있지 않다.
+
+21시 55분: 총소리가 울렸다.
+
+22시 4분: 타니로우 테츠지가 찍혀 있다. 비밀 창고로 들어갈 방법을 찾고 있는 것 같다.
+
+22시 10분: 타니로우 테츠지가 경찰에게 발견되어, 불심검문을 받고 있다.
+
+22시 15분: 총소리가 울렸고, 그 후 타니로우 테츠지가 경찰에게 붙잡혔다.`}
+};
+
+/* ============================================================
+   탑다운 평면도
+   ============================================================ */
+const SVGNS="http://www.w3.org/2000/svg";
+const svg=document.getElementById("scene");
+function el(tag,attrs,parent){
+  const e=document.createElementNS(SVGNS,tag);
+  for(const k in attrs) e.setAttribute(k,attrs[k]);
+  if(parent) parent.appendChild(e);
+  return e;
+}
+function poly(pts,fill,parent,extra){
+  el("polygon",Object.assign({points:pts.map(p=>p.join(",")).join(" "),fill:fill},extra||{}),parent);
+}
+
+// 건물 내부 경계
+const X0=170, X1=570, Y0=160, Y1=660;   // 내벽 사각형
+const DIVY=270;                          // VIP/파티 칸막이
+const S=52;                              // 외부 스트립 두께
+const investigated=new Set();
+
+/* ---- 외부 카메라 영역(컬러 스트립) ---- */
+el("rect",{x:X0,y:Y0-S,width:X1-X0,height:S,fill:"#e23b3b",opacity:.18},svg); // 북
+el("rect",{x:X1,y:Y0,width:S,height:Y1-Y0,fill:"#7a4bd0",opacity:.18},svg);   // 동
+el("rect",{x:X0-S,y:Y0,width:S,height:Y1-Y0,fill:"#f0a020",opacity:.18},svg); // 서
+el("rect",{x:X0,y:Y1,width:X1-X0,height:S,fill:"#2faf5a",opacity:.18},svg);   // 남
+el("text",{class:"dirtag",x:(X0+X1)/2,y:Y0-S/2+4,fill:"#e23b3b"},svg).textContent="북쪽 외부";
+el("text",{class:"dirtag",x:X1+S/2,y:(Y0+Y1)/2,fill:"#7a4bd0",transform:`rotate(90 ${X1+S/2} ${(Y0+Y1)/2})`},svg).textContent="동쪽 외부";
+el("text",{class:"dirtag",x:X0-S/2,y:(Y0+Y1)/2,fill:"#f0a020",transform:`rotate(-90 ${X0-S/2} ${(Y0+Y1)/2})`},svg).textContent="서쪽 외부";
+el("text",{class:"dirtag",x:(X0+X1)/2,y:Y1+S/2+4,fill:"#2faf5a"},svg).textContent="남쪽 외부";
+
+/* ---- 바닥 ---- */
+el("rect",{x:X0,y:Y0,width:X1-X0,height:DIVY-Y0,fill:"#2c2840"},svg);   // VIP
+el("rect",{x:X0,y:DIVY,width:X1-X0,height:Y1-DIVY,fill:"#222b38"},svg); // 파티
+// 격자
+for(let gx=X0;gx<=X1;gx+=40) el("line",{x1:gx,y1:Y0,x2:gx,y2:Y1,stroke:"#fff","stroke-opacity":.04},svg);
+for(let gy=Y0;gy<=Y1;gy+=40) el("line",{x1:X0,y1:gy,x2:X1,y2:gy,stroke:"#fff","stroke-opacity":.04},svg);
+
+/* ---- 벽 ---- */
+const WST={fill:"none",stroke:"#0c0f14","stroke-width":7};
+el("rect",Object.assign({x:X0,y:Y0,width:X1-X0,height:Y1-Y0},WST),svg);     // 외벽
+// 칸막이(문 B 자리 비움: x 420~500)
+el("line",{x1:X0,y1:DIVY,x2:430,y2:DIVY,stroke:"#0c0f14","stroke-width":6},svg);
+el("line",{x1:500,y1:DIVY,x2:X1,y2:DIVY,stroke:"#0c0f14","stroke-width":6},svg);
+// 문 A 전실(작은 칸) — 서쪽 벽 아래
+el("path",{d:`M${X0} 500 L250 500 L250 600 L${X0} 600`,fill:"none",stroke:"#0c0f14","stroke-width":4},svg);
+
+/* ============================================================
+   클릭 오브젝트
+   ============================================================ */
+const objLayer=el("g",{},svg);
+function place(o){
+  const g=el("g",{class:"obj","data-id":o.id},objLayer);
+  const icon=el("g",{class:"icon"},g);
+  o.draw(icon,o.x,o.y,o.color,o.dir);
+  if(!o.noLabel){
+    const t=el("text",{class:"lbl",x:o.x,y:o.y+(o.ldy||30)},g); t.textContent=o.label;
+  }
+  const hw=o.hw||30, hh=o.hh||34;
+  el("rect",{class:"hit",x:o.x-hw,y:o.y-hh,width:hw*2,height:hh*2,rx:6},g);
+  g.addEventListener("click",()=>openClue(o.id));
+  return g;
+}
+
+/* ---- 아이콘 ---- */
+function shadow(g,x,y,rx,ry){ el("ellipse",{cx:x,cy:y+2,rx,ry,fill:"#000",opacity:.3},g); }
+function person(g,x,y,color){   // 용의자 (서있는 사람, 위에서)
+  color=color||"#3d6fb4"; shadow(g,x,y+10,12,5);
+  el("path",{d:`M${x-9} ${y+12} Q${x-10} ${y-10} ${x} ${y-10} Q${x+10} ${y-10} ${x+9} ${y+12} Z`,fill:color},g);
+  el("circle",{cx:x,cy:y-16,r:8.5,fill:"#e7c9a6"},g);
+}
+function victim(g,x,y){          // 피해자 (쓰러진 사람)
+  el("ellipse",{cx:x,cy:y+2,rx:30,ry:12,fill:"#5a1414",opacity:.5},g);
+  el("ellipse",{cx:x,cy:y,rx:24,ry:9,fill:"#000",opacity:.2},g);
+  el("rect",{x:x-22,y:y-7,width:40,height:14,rx:7,fill:"#2a2d33"},g);   // 몸통
+  el("circle",{cx:x-24,cy:y,r:7.5,fill:"#2a2d33"},g);                   // 머리
+  el("rect",{x:x+10,y:y-9,width:6,height:7,rx:2,fill:"#2a2d33"},g);     // 팔다리 느낌
+  el("rect",{x:x+10,y:y+3,width:6,height:7,rx:2,fill:"#2a2d33"},g);
+}
+function gun(g,x,y){
+  shadow(g,x,y,12,4);
+  el("path",{d:`M${x-13} ${y-5} L${x+10} ${y-5} L${x+10} ${y} L${x+2} ${y}
+    L${x} ${y+8} L${x-5} ${y+8} L${x-4} ${y} L${x-13} ${y} Z`,
+    fill:"#3a3f48",stroke:"#11141a","stroke-width":1.2},g);
+  el("rect",{x:x-12,y:y-4,width:20,height:1.6,fill:"#6a727f"},g);
+}
+function card(g,x,y){
+  shadow(g,x,y,13,5);
+  const gg=el("g",{transform:`rotate(-18 ${x} ${y})`},g);
+  el("rect",{x:x-12,y:y-16,width:24,height:32,rx:3,fill:"#f4f1e8",stroke:"#c7c2b2"},gg);
+  el("rect",{x:x-12,y:y-16,width:24,height:8,rx:3,fill:"#c9a23b"},gg);
+  el("rect",{x:x-8,y:y+3,width:10,height:7,rx:1.5,fill:"#cdb05a"},gg);
+}
+function hidden(g,x,y){          // 증거 C — 숨겨진 수납(위험물)
+  shadow(g,x,y,18,7);
+  el("rect",{x:x-17,y:y-15,width:34,height:30,rx:3,fill:"#101216",stroke:"#3a3030","stroke-width":1.5},g);
+  el("rect",{x:x-17,y:y-15,width:34,height:11,rx:3,fill:"#7a1f1f",opacity:.85},g);
+  el("text",{x,y:y+8,"text-anchor":"middle","font-size":17,fill:"#ffce4d","font-weight":"bold"},g).textContent="☠";
+}
+function xmark(g,x,y){
+  el("ellipse",{cx:x,cy:y+1,rx:15,ry:7,fill:"#000",opacity:.25},g);
+  el("circle",{cx:x,cy:y,r:3.5,fill:"#1a0a0a"},g);
+  el("path",{d:`M${x-13} ${y-9} L${x+13} ${y+9} M${x+13} ${y-9} L${x-13} ${y+9}`,
+    stroke:"#d23b3b","stroke-width":5,"stroke-linecap":"round"},g);
+}
+function doorH(g,x,y,color){     // 가로 문(칸막이 위)
+  el("rect",{x:x-36,y:y-13,width:72,height:26,rx:5,fill:"#15181e",stroke:color||"#cfd4de","stroke-width":2},g);
+  el("text",{class:"doorname",x,y:y+5,"text-anchor":"middle","font-size":14,
+    fill:"#eef0f4","font-weight":"800"},g).textContent="문 B";
+}
+function doorV(g,x,y,color){     // 세로 문(서쪽 벽)
+  el("rect",{x:x-13,y:y-34,width:26,height:68,rx:5,fill:"#15181e",stroke:color||"#d05a5a","stroke-width":2},g);
+  el("text",{class:"doorname",x,y:y+5,"text-anchor":"middle","font-size":14,
+    fill:"#eef0f4","font-weight":"800",transform:`rotate(-90 ${x} ${y})`},g).textContent="문 A";
+}
+function camIcon(g,x,y,color,dir){   // 외부 카메라 + 보는 방향 화살표
+  // 방향 벡터
+  const dv={right:[1,0],left:[-1,0],up:[0,-1],down:[0,1]}[dir]||[1,0];
+  const len=40;
+  const ax=x+dv[0]*len, ay=y+dv[1]*len;
+  el("line",{x1:x,y1:y,x2:ax,y2:ay,stroke:color,"stroke-width":3.5,"stroke-opacity":.85},g);
+  // 화살촉
+  const px=-dv[1], py=dv[0];
+  poly([[ax+dv[0]*8,ay+dv[1]*8],[ax-dv[0]*4+px*6,ay-dv[1]*4+py*6],
+        [ax-dv[0]*4-px*6,ay-dv[1]*4-py*6]],color,g);
+  // 카메라 몸체
+  el("circle",{cx:x,cy:y,r:13,fill:"#1c2029",stroke:color,"stroke-width":2.5},g);
+  el("circle",{cx:x,cy:y,r:6,fill:"#0c0f14",stroke:color,"stroke-width":1.5},g);
+  el("circle",{cx:x,cy:y,r:2.4,fill:color},g);
+}
+
+/* ---- 배치 (평면도 좌표) ---- */
+[
+  {id:"victim", x:255,y:218, label:"피해자", draw:victim, hw:34,hh:18},
+  {id:"suspect",x:430,y:212, label:"용의자", draw:person, color:"#3d6fb4"},
+  {id:"gunA",   x:515,y:195, label:"권총 A", draw:gun},
+  {id:"doorB",  x:465,y:270, label:"문 B",   draw:doorH, color:"#cfd4de", noLabel:true, hw:40,hh:16},
+  {id:"evB",    x:255,y:330, label:"증거 B", draw:card},
+  {id:"evC",    x:250,y:455, label:"증거 C", draw:hidden, hw:24,hh:22},
+  {id:"gunB",   x:400,y:530, label:"권총 B", draw:gun},
+  {id:"doorA",  x:170,y:550, label:"문 A",   draw:doorV, color:"#d05a5a", noLabel:true, hw:18,hh:38},
+  {id:"evA",    x:400,y:620, label:"증거 A", draw:xmark},
+  // 외부 카메라 (네 모서리 바깥)
+  {id:"camB", x:X0-22, y:Y0-S-16, label:"카메라 B", draw:camIcon, color:"#e23b3b", dir:"right", ldy:-22, hw:20,hh:20},
+  {id:"camC", x:X1+S+16,y:Y0-22,  label:"카메라 C", draw:camIcon, color:"#7a4bd0", dir:"down",  ldy:-22, hw:20,hh:20},
+  {id:"camA", x:X0-S-16,y:Y1+22,  label:"카메라 A", draw:camIcon, color:"#f0a020", dir:"up",    ldy:34,  hw:20,hh:20},
+  {id:"camD", x:X1+22, y:Y1+S+16, label:"카메라 D", draw:camIcon, color:"#2faf5a", dir:"left",  ldy:34,  hw:20,hh:20}
+].forEach(place);
+
+/* ---- 문 B '자동문' 배지 ---- */
+(function(){
+  const bx=465, by=270;
+  const g=el("g",{},objLayer);
+  el("rect",{x:bx-26,y:by+16,width:52,height:15,rx:7.5,fill:"#cfd4de"},g);
+  el("text",{class:"note",x:bx,y:by+27},g).textContent="자동문";
+})();
+
+/* ---- 방 이름(클릭) ---- */
+[
+  {id:"vip",   x:255,y:185, txt:"〈VIP 룸〉"},
+  {id:"party", x:330,y:470, txt:"〈파티룸〉"}
+].forEach(r=>{
+  const g=el("g",{class:"obj","data-id":r.id},objLayer);
+  el("text",{class:"roomlbl",x:r.x,y:r.y},g).textContent=r.txt;
+  const w=r.txt.length*15+16;
+  el("rect",{class:"hit",x:r.x-w/2,y:r.y-15,width:w,height:22,rx:4},g);
+  g.addEventListener("click",()=>openClue(r.id));
+});
+
+document.getElementById("total").textContent = 17;  // 기본 15 + 독약·독가스
+
+/* ============================================================
+   팝업
+   ============================================================ */
+const overlay=document.getElementById("overlay");
+function openClue(id){
+  const c=CLUES[id]; if(!c) return;
+  document.getElementById("cardtag").textContent=c.tag;
+  document.getElementById("cardtitle").textContent=c.title;
+  document.getElementById("cardbody").textContent=c.text;
+  overlay.classList.add("on");
+  document.getElementById("cardbody").scrollTop=0;
+
+  // 지문 등 첨부 이미지
+  const imgWrap=document.getElementById("cardimg");
+  imgWrap.innerHTML="";
+  if(c.image){
+    const fig=document.createElement("div"); fig.className="fig";
+    const im=document.createElement("img"); im.alt="채취된 지문";
+    // 확장자를 순서대로 시도하고, 모두 없으면 임시 지문 그래픽으로 폴백
+    const exts=[".png",".jpg",".jpeg",".webp"]; let ei=0;
+    im.onerror=()=>{ ei++; if(ei<exts.length) im.src=c.image+exts[ei];
+                     else fig.replaceChild(fingerprintSVG(), im); };
+    im.src=c.image+exts[0];
+    fig.appendChild(im);
+    const cap=document.createElement("div"); cap.className="cap";
+    cap.textContent="채취된 지문 — 1종류만 검출";
+    imgWrap.appendChild(fig); imgWrap.appendChild(cap);
+  }
+
+  // 하위 단서 / 돌아가기 버튼
+  const subs=document.getElementById("cardsubs");
+  subs.innerHTML="";
+  if(c.subs) for(const sid of c.subs){
+    const b=document.createElement("button");
+    b.className="sub"+(investigated.has(sid)?" seen":"");
+    b.textContent=`《${CLUES[sid].title}》 조사`;
+    b.onclick=()=>openClue(sid);
+    subs.appendChild(b);
+  }
+  if(c.parent){
+    const b=document.createElement("button");
+    b.className="back";
+    b.textContent=`← ${CLUES[c.parent].title}(으)로 돌아가기`;
+    b.onclick=()=>openClue(c.parent);
+    subs.appendChild(b);
+  }
+
+  if(!investigated.has(id)){
+    investigated.add(id);
+    document.getElementById("count").textContent=investigated.size;
+    const g=document.querySelector(`.obj[data-id="${id}"]`);
+    if(g) g.classList.add("done");
+  }
+}
+// 임시 지문 그래픽(실제 이미지 파일이 없을 때 표시되는 폴백)
+function fingerprintSVG(){
+  const NS="http://www.w3.org/2000/svg";
+  const s=document.createElementNS(NS,"svg");
+  s.setAttribute("viewBox","0 0 200 240");
+  s.setAttribute("width","180"); s.setAttribute("height","216");
+  // 나선형 융선
+  let d="M100 116";
+  const turns=11, steps=560, cx=100, cy=116;
+  for(let i=1;i<=steps;i++){
+    const t=i/steps, a=t*turns*2*Math.PI, r=4+t*90;
+    const x=cx+Math.cos(a)*r, y=cy+Math.sin(a)*r*1.18;
+    d+=` L${x.toFixed(1)} ${y.toFixed(1)}`;
+  }
+  const sp=document.createElementNS(NS,"path");
+  sp.setAttribute("d",d); sp.setAttribute("fill","none");
+  sp.setAttribute("stroke","#7a7a7a"); sp.setAttribute("stroke-width","2.4");
+  sp.setAttribute("stroke-linecap","round");
+  s.appendChild(sp);
+  // 바깥 융선 몇 줄
+  for(let i=0;i<5;i++){
+    const e=document.createElementNS(NS,"ellipse");
+    e.setAttribute("cx",cx); e.setAttribute("cy",cy-2);
+    e.setAttribute("rx",92+i*6); e.setAttribute("ry",108+i*7);
+    e.setAttribute("fill","none"); e.setAttribute("stroke","#7a7a7a");
+    e.setAttribute("stroke-width","2.4");
+    e.setAttribute("transform",`rotate(${-6+i*2} ${cx} ${cy})`);
+    s.appendChild(e);
+  }
+  return s;
+}
+function closeClue(){ overlay.classList.remove("on"); }
+document.getElementById("close").addEventListener("click",closeClue);
+overlay.addEventListener("click",e=>{ if(e.target===overlay) closeClue(); });
+document.addEventListener("keydown",e=>{ if(e.key==="Escape") closeClue(); });
+</script>
+</body>
+</html>
